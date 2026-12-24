@@ -30,10 +30,15 @@ jobs:
           pip install buildozer cython
 
       - name: Build APK
-        run: buildozer -v android debug 2>&1 | tail -n 100
+        run: |
+          set -o pipefail
+          buildozer -v android debug 2>&1 | tee build.log
 
       - name: Upload APK
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: neonsnake-apk
-          path: bin/*.apk
+          name: build-output
+          path: |
+            bin/*.apk
+            build.log
