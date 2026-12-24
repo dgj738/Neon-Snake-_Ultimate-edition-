@@ -1,4 +1,5 @@
-name: Build APK
+- name: Build APK
+  run: buildozer -v android debug 2>&1 | tail -n 60
 
 on:
   push:
