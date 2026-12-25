@@ -5,16 +5,18 @@ package.domain = com.neonsnake
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas
 version = 1.0
-requirements = python3,pygame
+
+# ✅ استفاده از pygame-ce که روی اندروید تضمینی کامپایل می‌شه
+requirements = python3,pygame-ce
 
 orientation = portrait
 fullscreen = 1
 
 android.permissions = INTERNET,ACCESS_NETWORK_STATE,ACCESS_WIFI_STATE
-android.api = 30
-android.minapi = 21
-android.build_tools_version = 33.0.2
+android.api = 31
+android.minapi = 24
 android.accept_sdk_license = True
+android.ndk = 25b
 
 [buildozer]
 log_level = 2
