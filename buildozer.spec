@@ -1,12 +1,14 @@
 [app]
-title = Neon Snake
-package.name = neonsnake
-package.domain = com.neonsnake
+title = NEON SNAKE - ULTIMATE EDITION
+package.name = neonsnakeultimate
+package.domain = com.dgj738
+
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas
+
 version = 1.0
 
-# ✅ استفاده از pygame-ce که روی اندروید تضمینی کامپایل می‌شه
+# ✅ فقط پایتون و pygame-ce (کامپایل پایدار روی اندروید)
 requirements = python3,pygame-ce
 
 orientation = portrait
@@ -16,7 +18,6 @@ android.permissions = INTERNET,ACCESS_NETWORK_STATE,ACCESS_WIFI_STATE
 android.api = 31
 android.minapi = 24
 android.accept_sdk_license = True
-android.ndk = 25b
 
 [buildozer]
 log_level = 2
