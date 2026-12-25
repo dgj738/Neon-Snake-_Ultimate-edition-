@@ -41,7 +41,7 @@ jobs:
       - name: Build APK
         run: |
           set -o pipefail
-          buildozer -v android debug 2>&1 | tee build.log
+          buildozer -v android debug 2>&1 | tail -n 60
 
       - name: Upload APK
         if: always()
