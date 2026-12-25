@@ -28,16 +28,15 @@ jobs:
 
       - name: Install Android build-tools
         run: |
-          mkdir -p $HOME/.buildozer/android/platform/android-sdk
-          cd $HOME/.buildozer/android/platform/android-sdk
+          SDK_ROOT=$HOME/.buildozer/android/platform/android-sdk
+          mkdir -p $SDK_ROOT/cmdline-tools
+          cd $SDK_ROOT
           wget -q https://dl.google.com/android/repository/commandlinetools-linux-9477386_latest.zip -O cmdline.zip
-          unzip -q cmdline.zip
-          mkdir -p tools
-          mv cmdline-tools/bin cmdline-tools/lib cmdline-tools/NOTICE.txt cmdline-tools/source.properties tools/ 2>/dev/null || true
-          yes | tools/bin/sdkmanager --licenses > /dev/null || true
-          tools/bin/sdkmanager "platform-tools" "platforms;android-31" "build-tools;33.0.2"
-          mkdir -p cmdline-tools/latest
-          cp -r tools/* cmdline-tools/latest/
+          unzip -q cmdline.zip -d $SDK_ROOT/cmdline-tools
+          mv $SDK_ROOT/cmdline-tools/cmdline-tools $SDK_ROOT/cmdline-tools/latest
+          ln -sfn $SDK_ROOT/cmdline-tools/latest $SDK_ROOT/tools
+          yes | $SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --sdk_root=$SDK_ROOT --licenses > /dev/null || true
+          $SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --sdk_root=$SDK_ROOT "platform-tools" "platforms;android-31" "build-tools;33.0.2"
 
       - name: Build APK
         run: |
