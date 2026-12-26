@@ -41,7 +41,7 @@ jobs:
       - name: Build APK
         run: |
           set -o pipefail
-          buildozer -v android debug 2>&1 | grep -iE "error|traceback|failed|exception" | tail -n 50
+          buildozer -v android debug 2>&1 | tee build.log
 
       - name: Upload APK
         if: always()
