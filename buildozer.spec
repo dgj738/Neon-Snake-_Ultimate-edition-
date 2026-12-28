@@ -1,11 +1,13 @@
-
+[app]
 title = NEON SNAKE - ULTIMATE EDITION
 package.name = neonsnakeultimate
 package.domain = com.dgj738
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas
 version = 1.0
-requirements = python3,pygame
+
+# ✅ pygame-ce (سازگارترین نسخه برای اندروید)
+requirements = python3,pygame-ce
 
 orientation = portrait
 fullscreen = 1
