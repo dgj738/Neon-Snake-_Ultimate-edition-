@@ -1,6 +1,6 @@
 # ==================================================
 # NEON SNAKE - ULTIMATE EDITION
-# PART 1 / 5 - SETUP + COLORS + BUTTON PALETTE
+# PART 1 / 8 - SETUP + COLORS + AUDIO
 # ==================================================
 
 import pygame
@@ -20,8 +20,6 @@ import time
 pygame.init()
 pygame.font.init()
 
-# ---------------- DISPLAY ----------------
-
 try:
     info = pygame.display.Info()
     WIDTH = info.current_w
@@ -40,8 +38,6 @@ CELL = max(16, WIDTH // 22)
 COLS = max(5, WIDTH // CELL)
 ROWS = HEIGHT // CELL
 
-# ---------------- PLAYFIELD ----------------
-
 PLAY_LEFT = 0
 PLAY_RIGHT = COLS * CELL
 PLAY_TOP = max(CELL * 4, (int(HEIGHT * 0.16) // CELL) * CELL)
@@ -55,8 +51,6 @@ PLAYFIELD_RECT = pygame.Rect(
 )
 
 WALL_COLOR = (170, 70, 255)
-
-# ---------------- NEON COLORS ----------------
 
 BG_COLOR     = (8, 10, 20)
 GRID_COLOR   = (18, 22, 35)
@@ -88,8 +82,6 @@ BTN_GREEN  = (0, 200, 100)
 BTN_RED    = (220, 50, 50)
 BTN_YELLOW = (220, 180, 0)
 
-# ---------------- SKINS ----------------
-
 PLAYER_SKINS = {
     "NEON GREEN": {"head": (0, 255, 200),   "body": (0, 120, 90)},
     "BLUE":       {"head": (50, 150, 255),  "body": (20, 65, 160)},
@@ -119,8 +111,6 @@ BIG_FONT   = font_big
 FONT       = font_med
 SMALL_FONT = font_small
 
-# ---------------- AUDIO ----------------
-
 music_enabled = True
 sfx_enabled   = True
 music_volume  = 0.35
@@ -140,7 +130,7 @@ particles = []
 
 INVERT_SWIPE_X = False
 INVERT_SWIPE_Y = False# ==================================================
-# PART 2 / 5 - AUDIO + NEON GRAPHICS
+# PART 2 / 8 - AUDIO + NEON GRAPHICS
 # ==================================================
 
 def make_tone(frequency, duration, volume=0.3):
@@ -316,8 +306,7 @@ def draw_playfield_walls():
     pygame.draw.rect(screen, WALL_COLOR, PLAYFIELD_RECT, 3, border_radius=3)
     inner = PLAYFIELD_RECT.inflate(-6, -6)
     pygame.draw.rect(screen, (90, 35, 145), inner, 1)# ==================================================
-# PART 3 / 5 - LOGIC + SWIPE FIX + COLORED MENUS
-# SECTION A - helpers + A* AI
+# PART 3 / 8 - LOGIC + A* AI
 # ==================================================
 
 def random_food(snake, existing=()):
@@ -376,7 +365,7 @@ def get_astar_direction(start, target, red_body, green_body):
                 g_score[nb] = new_cost; came_from[nb] = current
                 heapq.heappush(open_set, (new_cost + heuristic(nb, target), new_cost, nb))
     return (1, 0)# ==================================================
-# PART 3 / 5 - SECTION B - MENUS
+# PART 4 / 8 - MENUS (start, color, sound, difficulty)
 # ==================================================
 
 def menu_background():
@@ -493,7 +482,7 @@ def show_difficulty_menu():
                 elif label.startswith("MEDIUM"): return 2
                 elif label.startswith("HARD"): return 3
                 elif label == "BACK": return -1# ==================================================
-# PART 4 / 5 - SECTION A - NETWORKING CORE
+# PART 5 / 8 - NETWORK CORE (dynamic port + room code)
 # ==================================================
 
 import random as _random
@@ -501,6 +490,7 @@ import random as _random
 NETWORK_PORT = 50505
 MAX_PLAYERS = 4
 MIN_PLAYERS = 2
+ROOM_CODE = ""
 
 network_inbox = queue.Queue()
 network_outbox = queue.Queue()
@@ -519,6 +509,24 @@ local_player_name = ""
 local_player_id = ""
 online_status = "OFFLINE"
 last_state = None
+
+
+def generate_room_code():
+    return str(random.randint(1000, 9999))
+
+
+def pick_free_port():
+    for _ in range(60):
+        p = random.randint(50000, 55000)
+        try:
+            test = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            test.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            test.bind(("0.0.0.0", p))
+            test.close()
+            return p
+        except Exception:
+            continue
+    return 50505
 
 
 def send_packet(sock, data):
@@ -611,18 +619,22 @@ def local_server_worker():
 
 
 def start_local_server():
-    global network_thread, network_running, network_host
+    global network_thread, network_running, network_host, NETWORK_PORT, ROOM_CODE
     if network_running: return True
-    network_host = True; network_running = True
+    NETWORK_PORT = pick_free_port()
+    ROOM_CODE = generate_room_code()
+    network_host = True
+    network_running = True
     network_thread = threading.Thread(target=local_server_worker, daemon=True)
     network_thread.start(); return True
 
 
-def connect_local_client(host_ip, player_name="Player"):
+def connect_local_client(host_ip, player_name="Player", port=None):
     global network_socket, network_connected, local_player_name, network_running
+    if port is None: port = 50505
     try:
         cli = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        cli.settimeout(8); cli.connect((host_ip, NETWORK_PORT))
+        cli.settimeout(8); cli.connect((host_ip, port))
         local_player_name = player_name
         send_packet(cli, {"type": "JOIN", "name": player_name})
         cli.settimeout(None); network_socket = cli; network_connected = True; network_running = True
@@ -636,6 +648,12 @@ def connect_local_client(host_ip, player_name="Player"):
 
 def stop_local_network():
     global network_running, network_connected, network_host, network_socket
+    # ✅ اگر میزبانیم، به همه‌ی مهمان‌ها اطلاع بده که اتاق نابود شد
+    if network_host:
+        try:
+            host_broadcast({"type": "HOST_LEFT"})
+        except Exception:
+            pass
     network_running = False; network_connected = False; network_host = False
     with network_lock:
         clients = list(network_clients.values()); network_clients.clear(); network_players.clear()
@@ -661,7 +679,7 @@ def get_local_ip():
     except Exception:
         try: return socket.gethostbyname(socket.gethostname())
         except Exception: return "127.0.0.1"# ==================================================
-# PART 4 / 5 - SECTION B - LOBBY + INPUT SCREENS
+# PART 6 / 8 - LOBBY + INPUT SCREENS
 # ==================================================
 
 def draw_lobby(players, is_host, status_text=""):
@@ -745,42 +763,67 @@ def show_name_input():
 
 
 def show_ip_entry():
-    ip = ""
-    input_rect = pygame.Rect(WIDTH//2 - int(WIDTH*0.40), int(HEIGHT*0.42), int(WIDTH*0.80), max(60, int(HEIGHT*0.08)))
-    ok_rect = pygame.Rect(WIDTH//2 - int(WIDTH*0.22), int(HEIGHT*0.60), int(WIDTH*0.44), max(55, int(HEIGHT*0.075)))
-    back_rect = pygame.Rect(WIDTH//2 - int(WIDTH*0.22), int(HEIGHT*0.70), int(WIDTH*0.44), max(55, int(HEIGHT*0.075)))
-    field_active = True
-    pygame.key.start_text_input(); pygame.key.set_text_input_rect(input_rect)
+    ip = ""; port = ""
+    ip_rect = pygame.Rect(WIDTH//2 - int(WIDTH*0.40), int(HEIGHT*0.32), int(WIDTH*0.80), max(60, int(HEIGHT*0.075)))
+    port_rect = pygame.Rect(WIDTH//2 - int(WIDTH*0.40), int(HEIGHT*0.47), int(WIDTH*0.80), max(60, int(HEIGHT*0.075)))
+    ok_rect = pygame.Rect(WIDTH//2 - int(WIDTH*0.22), int(HEIGHT*0.62), int(WIDTH*0.44), max(55, int(HEIGHT*0.075)))
+    back_rect = pygame.Rect(WIDTH//2 - int(WIDTH*0.22), int(HEIGHT*0.72), int(WIDTH*0.44), max(55, int(HEIGHT*0.075)))
+    active_field = "ip"
+    pygame.key.start_text_input(); pygame.key.set_text_input_rect(ip_rect)
     try:
         while True:
             menu_background(); draw_menu_title()
-            lbl = font_med.render("HOST IP", True, WHITE)
-            screen.blit(lbl, lbl.get_rect(center=(WIDTH//2, int(HEIGHT*0.32))))
-            box_col = (40,60,100) if field_active else (25,40,70)
-            bc = WHITE if field_active else CYAN
-            pygame.draw.rect(screen, box_col, input_rect, border_radius=12)
-            pygame.draw.rect(screen, bc, input_rect, 3, border_radius=12)
-            val = font_med.render(ip if ip else "e.g. 192.168.1.5", True, WHITE if ip else (100,110,130))
-            screen.blit(val, val.get_rect(center=input_rect.center))
+            lbl1 = font_small.render("HOST IP ADDRESS", True, WHITE)
+            screen.blit(lbl1, lbl1.get_rect(center=(WIDTH//2, int(HEIGHT*0.26))))
+            bc1 = WHITE if active_field == "ip" else CYAN
+            pygame.draw.rect(screen, (40,60,100) if active_field == "ip" else (25,40,70), ip_rect, border_radius=12)
+            pygame.draw.rect(screen, bc1, ip_rect, 3, border_radius=12)
+            val1 = font_med.render(ip if ip else "e.g. 192.168.1.5", True, WHITE if ip else (100,110,130))
+            screen.blit(val1, val1.get_rect(center=ip_rect.center))
+
+            lbl2 = font_small.render("PORT", True, WHITE)
+            screen.blit(lbl2, lbl2.get_rect(center=(WIDTH//2, int(HEIGHT*0.42))))
+            bc2 = WHITE if active_field == "port" else CYAN
+            pygame.draw.rect(screen, (40,60,100) if active_field == "port" else (25,40,70), port_rect, border_radius=12)
+            pygame.draw.rect(screen, bc2, port_rect, 3, border_radius=12)
+            val2 = font_med.render(port if port else "e.g. 52341", True, WHITE if port else (100,110,130))
+            screen.blit(val2, val2.get_rect(center=port_rect.center))
+
             draw_button(ok_rect, BTN_GREEN, "CONNECT", font_btn)
             draw_button(back_rect, BTN_RED, "BACK", font_btn)
             pygame.display.flip()
+
             for ev in pygame.event.get():
                 if ev.type == pygame.QUIT: pygame.quit(); sys.exit()
                 if ev.type == pygame.MOUSEBUTTONDOWN:
-                    if input_rect.collidepoint(ev.pos): field_active = True
-                    elif ok_rect.collidepoint(ev.pos) and ip.strip(): return ip.strip()
+                    if ip_rect.collidepoint(ev.pos):
+                        active_field = "ip"; pygame.key.set_text_input_rect(ip_rect)
+                    elif port_rect.collidepoint(ev.pos):
+                        active_field = "port"; pygame.key.set_text_input_rect(port_rect)
+                    elif ok_rect.collidepoint(ev.pos) and ip.strip() and port.strip():
+                        try: return (ip.strip(), int(port.strip()))
+                        except ValueError: return None
                     elif back_rect.collidepoint(ev.pos): return None
                 if ev.type == pygame.FINGERDOWN:
                     p = (int(ev.x*WIDTH), int(ev.y*HEIGHT))
-                    if input_rect.collidepoint(p): field_active = True
-                    elif ok_rect.collidepoint(p) and ip.strip(): return ip.strip()
+                    if ip_rect.collidepoint(p):
+                        active_field = "ip"; pygame.key.set_text_input_rect(ip_rect)
+                    elif port_rect.collidepoint(p):
+                        active_field = "port"; pygame.key.set_text_input_rect(port_rect)
+                    elif ok_rect.collidepoint(p) and ip.strip() and port.strip():
+                        try: return (ip.strip(), int(port.strip()))
+                        except ValueError: return None
                     elif back_rect.collidepoint(p): return None
-                if ev.type == pygame.TEXTINPUT and field_active:
-                    if len(ip) < 20: ip += ev.text
+                if ev.type == pygame.TEXTINPUT:
+                    if active_field == "ip" and len(ip) < 20: ip += ev.text
+                    elif active_field == "port" and len(port) < 5 and ev.text.isdigit(): port += ev.text
                 if ev.type == pygame.KEYDOWN:
-                    if ev.key == pygame.K_BACKSPACE and field_active: ip = ip[:-1]
-                    elif ev.key == pygame.K_RETURN and field_active and ip.strip(): return ip.strip()
+                    if ev.key == pygame.K_BACKSPACE:
+                        if active_field == "ip": ip = ip[:-1]
+                        elif active_field == "port": port = port[:-1]
+                    elif ev.key == pygame.K_RETURN and ip.strip() and port.strip():
+                        try: return (ip.strip(), int(port.strip()))
+                        except ValueError: return None
                     elif ev.key == pygame.K_ESCAPE: return None
             clock.tick(30)
     finally: pygame.key.stop_text_input()
@@ -789,19 +832,27 @@ def show_ip_entry():
 def show_host_address():
     global local_host_ip
     local_host_ip = get_local_ip()
-    back_rect = pygame.Rect(int(WIDTH*0.18), int(HEIGHT*0.75), int(WIDTH*0.64), int(HEIGHT*0.075))
+    back_rect = pygame.Rect(int(WIDTH*0.18), int(HEIGHT*0.78), int(WIDTH*0.64), int(HEIGHT*0.075))
     while True:
         clock.tick(30); menu_background()
         title = font_med.render("LOCAL ROOM", True, CYAN)
-        screen.blit(title, title.get_rect(center=(WIDTH//2, int(HEIGHT*0.20))))
-        ip_lbl = font_small.render("SHARE THIS IP", True, (180,190,210))
-        screen.blit(ip_lbl, ip_lbl.get_rect(center=(WIDTH//2, int(HEIGHT*0.32))))
-        ip_txt = font_big.render(local_host_ip, True, WHITE)
-        screen.blit(ip_txt, ip_txt.get_rect(center=(WIDTH//2, int(HEIGHT*0.42))))
-        port_txt = font_small.render("PORT: " + str(NETWORK_PORT), True, CYAN)
+        screen.blit(title, title.get_rect(center=(WIDTH//2, int(HEIGHT*0.18))))
+
+        ip_lbl = font_small.render("IP ADDRESS", True, (180,190,210))
+        screen.blit(ip_lbl, ip_lbl.get_rect(center=(WIDTH//2, int(HEIGHT*0.28))))
+        ip_txt = font_med.render(local_host_ip, True, WHITE)
+        screen.blit(ip_txt, ip_txt.get_rect(center=(WIDTH//2, int(HEIGHT*0.34))))
+
+        port_lbl = font_small.render("PORT", True, (180,190,210))
+        screen.blit(port_lbl, port_lbl.get_rect(center=(WIDTH//2, int(HEIGHT*0.44))))
+        port_txt = font_med.render(str(NETWORK_PORT), True, CYAN)
         screen.blit(port_txt, port_txt.get_rect(center=(WIDTH//2, int(HEIGHT*0.50))))
-        info = font_small.render("OTHER PLAYERS ENTER THIS IP TO JOIN", True, TEXT_COLOR)
-        screen.blit(info, info.get_rect(center=(WIDTH//2, int(HEIGHT*0.60))))
+
+        code_lbl = font_small.render("ROOM CODE", True, (180,190,210))
+        screen.blit(code_lbl, code_lbl.get_rect(center=(WIDTH//2, int(HEIGHT*0.60))))
+        code_txt = font_big.render(ROOM_CODE, True, WIN_COLOR)
+        screen.blit(code_txt, code_txt.get_rect(center=(WIDTH//2, int(HEIGHT*0.69))))
+
         draw_button(back_rect, BTN_RED, "BACK", font_btn)
         pygame.display.flip()
         for ev in pygame.event.get():
@@ -833,7 +884,7 @@ def show_online_menu():
                 if label == "CREATE LOCAL ROOM": return "create"
                 elif label == "JOIN LOCAL ROOM": return "join"
                 elif label == "BACK": return "back"# ==================================================
-# PART 5 / 5 - SECTION A - SOLO GAMEPLAY
+# PART 7 / 8 - SOLO GAMEPLAY
 # ==================================================
 
 CHASE_ROUND_TIME = 90
@@ -983,7 +1034,7 @@ def run_single_player(difficulty):
             hint = font_small.render("TAP TO CONTINUE", True, (150,160,180))
             screen.blit(hint, hint.get_rect(center=(WIDTH//2, HEIGHT//2+110)))
         pygame.display.flip(); clock.tick(FPS)# ==================================================
-# PART 5 / 5 - SECTION B - MULTIPLAYER + ROOM + MAIN
+# PART 8 / 8 - MULTIPLAYER + ROOM + MAIN
 # ==================================================
 
 def _all_snakes_occupied(snakes, extra=()):
@@ -1003,6 +1054,7 @@ def run_multiplayer_game(is_host):
     host_apple = None; host_star = None; host_skull = None
     host_star_active = False; host_skull_active = False
     host_next_star = 5; host_next_skull = 10; host_winner = None
+
     if is_host:
         ids = ["HOST"] + list(network_players.keys())
         starts = [(2,2,(1,0)), (COLS-3,2,(-1,0)), (2,PLAY_ROWS-3,(1,0)), (COLS-3,PLAY_ROWS-3,(-1,0))]
@@ -1013,10 +1065,19 @@ def run_multiplayer_game(is_host):
         occupied = _all_snakes_occupied(host_snakes.values())
         avail = [(x,y) for x in range(COLS) for y in range(PLAY_ROWS) if (x,y) not in occupied]
         if avail: host_apple = random.choice(avail)
-        host_broadcast({"type":"STATE","snakes":{p:[list(x) for x in b] for p,b in host_snakes.items()},"scores":host_scores,"alive":host_alive,"apple":list(host_apple) if host_apple else None,"star":None,"skull":None,"winner":None})
+        host_broadcast({
+            "type":"STATE",
+            "snakes":{p:[list(x) for x in b] for p,b in host_snakes.items()},
+            "scores":host_scores,
+            "alive":host_alive,
+            "apple":list(host_apple) if host_apple else None,
+            "star":None,"skull":None,"winner":None
+        })
+
     while True:
         dt = time.time() - last_tick; last_tick = time.time(); game_time = time.time()
         if dt > 0.15: dt = 0.15
+
         for ev in pygame.event.get():
             if ev.type == pygame.QUIT: pygame.quit(); sys.exit()
             if ev.type == pygame.KEYDOWN:
@@ -1026,6 +1087,7 @@ def run_multiplayer_game(is_host):
                     elif ev.key in (pygame.K_DOWN, pygame.K_s) and direction != (0,-1): pending_dir = (0,1)
                     elif ev.key in (pygame.K_LEFT, pygame.K_a) and direction != (1,0): pending_dir = (-1,0)
                     elif ev.key in (pygame.K_RIGHT, pygame.K_d) and direction != (-1,0): pending_dir = (1,0)
+
             if ev.type == pygame.FINGERDOWN and not game_over: swipe_start = (ev.x*WIDTH, ev.y*HEIGHT)
             if ev.type == pygame.FINGERUP and not game_over:
                 if swipe_start is not None:
@@ -1033,13 +1095,16 @@ def run_multiplayer_game(is_host):
                     d = dir_from_swipe(swipe_start, end, min_dist=40)
                     if d: pending_dir = apply_dir(direction, d)
                 swipe_start = None
+
             if ev.type == pygame.MOUSEBUTTONDOWN and not game_over: swipe_start_mouse = ev.pos
             if ev.type == pygame.MOUSEBUTTONUP and not game_over:
                 if swipe_start_mouse is not None:
                     d = dir_from_swipe(swipe_start_mouse, ev.pos, min_dist=40)
                     if d: pending_dir = apply_dir(direction, d)
                     swipe_start_mouse = None
+
             if game_over and ev.type in (pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN): return
+
         if not game_over:
             keys = pygame.key.get_pressed()
             if keys[pygame.K_UP] or keys[pygame.K_w]:
@@ -1050,12 +1115,17 @@ def run_multiplayer_game(is_host):
                 if direction != (1,0): pending_dir = (-1,0)
             if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
                 if direction != (-1,0): pending_dir = (1,0)
+
+        # پردازش پیام‌های ورودی
         while not network_inbox.empty():
             try: pkt = network_inbox.get_nowait()
             except Exception: break
             if pkt is None: continue
             t = pkt.get("type")
-            if t == "DISCONNECTED": game_over = True; lose_msg = "DISCONNECTED"; break
+            if t == "DISCONNECTED":
+                game_over = True; lose_msg = "DISCONNECTED"; break
+            if t == "HOST_LEFT" and not is_host:
+                game_over = True; lose_msg = "HOST CLOSED THE ROOM"; break
             if t == "DIRECTION" and is_host:
                 pid = pkt.get("_from"); d = pkt.get("direction")
                 if pid in host_dirs and isinstance(d,(list,tuple)) and len(d)==2:
@@ -1069,9 +1139,11 @@ def run_multiplayer_game(is_host):
                 if winner is not None:
                     game_over = True; win = (winner == local_player_id)
                     lose_msg = "YOU WIN!" if win else "OTHER PLAYER WON"
+
         if not is_host and direction != pending_dir:
             send_packet(network_socket, {"type":"DIRECTION","direction":list(pending_dir)})
             direction = pending_dir
+
         if not game_over and is_host and not host_winner:
             accumulator += dt
             while accumulator >= move_interval:
@@ -1080,13 +1152,16 @@ def run_multiplayer_game(is_host):
                     if not host_alive[pid]: continue
                     body = host_snakes[pid]; d = host_dirs[pid]; hx, hy = body[0]
                     nh = ((hx+d[0])%COLS, (hy+d[1])%PLAY_ROWS)
-                    if (hx+d[0]<0 or hx+d[0]>=COLS or hy+d[1]<0 or hy+d[1]>=PLAY_ROWS): host_alive[pid] = False; continue
-                    if nh in body: host_alive[pid] = False; continue
+                    if (hx+d[0]<0 or hx+d[0]>=COLS or hy+d[1]<0 or hy+d[1]>=PLAY_ROWS):
+                        host_alive[pid] = False; continue
+                    if nh in body:
+                        host_alive[pid] = False; continue
                     hit_other = False
                     for opid, obody in host_snakes.items():
                         if opid == pid or not host_alive[opid]: continue
                         if nh in obody: hit_other = True; break
-                    if hit_other: host_alive[pid] = False; continue
+                    if hit_other:
+                        host_alive[pid] = False; continue
                     body.insert(0, nh); ate = False
                     if host_apple is not None and nh == host_apple:
                         host_scores[pid] += 1
@@ -1108,19 +1183,33 @@ def run_multiplayer_game(is_host):
                     if not host_skull_active and host_scores[pid] >= host_next_skull:
                         avail = [(x,y) for x in range(COLS) for y in range(PLAY_ROWS) if (x,y) not in occ]
                         if avail: host_skull = random.choice(avail); host_skull_active = True
+
                 alive = [p for p, a in host_alive.items() if a]
                 if len(alive) == 1: host_winner = alive[0]
-                host_broadcast({"type":"STATE","snakes":{p:[list(x) for x in b] for p,b in host_snakes.items()},"scores":host_scores,"alive":host_alive,"apple":list(host_apple) if host_apple else None,"star":list(host_star) if host_star else None,"skull":list(host_skull) if host_skull else None,"winner":host_winner})
+                host_broadcast({
+                    "type":"STATE",
+                    "snakes":{p:[list(x) for x in b] for p,b in host_snakes.items()},
+                    "scores":host_scores,
+                    "alive":host_alive,
+                    "apple":list(host_apple) if host_apple else None,
+                    "star":list(host_star) if host_star else None,
+                    "skull":list(host_skull) if host_skull else None,
+                    "winner":host_winner
+                })
                 if host_winner is not None:
                     if not is_host: pass
                     else:
                         game_over = True; win = (host_winner == "HOST")
                         lose_msg = "YOU WIN!" if win else "OTHER PLAYER WON"
                     break
+
         screen.fill(BG_COLOR)
-        for x in range(0, PLAY_RIGHT, CELL): pygame.draw.line(screen, GRID_COLOR, (x, PLAY_TOP), (x, PLAY_TOP+PLAY_ROWS*CELL), 1)
-        for y in range(PLAY_TOP, PLAY_TOP+PLAY_ROWS*CELL, CELL): pygame.draw.line(screen, GRID_COLOR, (PLAY_LEFT, y), (PLAY_RIGHT, y), 1)
+        for x in range(0, PLAY_RIGHT, CELL):
+            pygame.draw.line(screen, GRID_COLOR, (x, PLAY_TOP), (x, PLAY_TOP+PLAY_ROWS*CELL), 1)
+        for y in range(PLAY_TOP, PLAY_TOP+PLAY_ROWS*CELL, CELL):
+            pygame.draw.line(screen, GRID_COLOR, (PLAY_LEFT, y), (PLAY_RIGHT, y), 1)
         draw_playfield_walls()
+
         if is_host:
             if host_apple is not None: draw_food(tuple(host_apple), "apple", game_time)
             if host_star_active and host_star is not None: draw_food(tuple(host_star), "star", game_time)
@@ -1133,7 +1222,8 @@ def run_multiplayer_game(is_host):
             for i, (pid, sc) in enumerate(host_scores.items()):
                 name = "HOST" if pid == "HOST" else network_players.get(pid, {}).get("name", "P?")
                 col = CHASE_COLORS[i % len(CHASE_COLORS)]
-                screen.blit(font_small.render(f"{name}: {sc}", True, col), (15, y)); y += int(HEIGHT*0.035)
+                screen.blit(font_small.render(f"{name}: {sc}", True, col), (15, y))
+                y += int(HEIGHT*0.035)
         else:
             st = last_state
             if st:
@@ -1150,10 +1240,13 @@ def run_multiplayer_game(is_host):
                     name = "HOST" if pid == "HOST" else network_players.get(pid, {}).get("name", "P?")
                     if pid == local_player_id: name += " (YOU)"
                     col = CHASE_COLORS[i % len(CHASE_COLORS)]
-                    screen.blit(font_small.render(f"{name}: {sc}", True, col), (15, y)); y += int(HEIGHT*0.035)
+                    screen.blit(font_small.render(f"{name}: {sc}", True, col), (15, y))
+                    y += int(HEIGHT*0.035)
+
         if not game_over:
             tip = font_small.render("SWIPE ANYWHERE TO MOVE", True, (100,130,160))
             screen.blit(tip, tip.get_rect(center=(WIDTH//2, HEIGHT-40)))
+
         if game_over:
             msg = "YOU WIN!" if win else "GAME OVER"
             mc = WIN_COLOR if win else GAMEOVER
@@ -1164,7 +1257,9 @@ def run_multiplayer_game(is_host):
                 screen.blit(sub, sub.get_rect(center=(WIDTH//2, HEIGHT//2+20)))
             hint = font_small.render("TAP TO CONTINUE", True, (150,160,180))
             screen.blit(hint, hint.get_rect(center=(WIDTH//2, HEIGHT//2+110)))
-        pygame.display.flip(); clock.tick(FPS)
+
+        pygame.display.flip()
+        clock.tick(FPS)
 
 
 def run_local_room():
@@ -1173,71 +1268,101 @@ def run_local_room():
     if mode == "back": return
     name = show_name_input()
     if not name: return
+
     if mode == "create":
         local_player_id = "HOST"; local_player_name = name
         with network_lock:
             network_players.clear(); network_clients.clear()
             network_players["HOST"] = {"id": "HOST", "name": name, "address": "0.0.0.0"}
-        start_local_server(); show_host_address()
+        start_local_server()
+        show_host_address()
+
         while True:
             players = [{"id": p, "name": info["name"]} for p, info in list(network_players.items())]
             draw_lobby(players, is_host=True)
+
             for ev in pygame.event.get():
                 if ev.type == pygame.QUIT: pygame.quit(); sys.exit()
                 if ev.type == pygame.KEYDOWN:
                     if ev.key == pygame.K_ESCAPE: stop_local_network(); return
                     if ev.key == pygame.K_SPACE and len(players) >= MIN_PLAYERS:
-                        host_broadcast({"type": "START_GAME"}); run_multiplayer_game(is_host=True)
+                        host_broadcast({"type": "START_GAME"})
+                        run_multiplayer_game(is_host=True)
                         stop_local_network(); return
                 if ev.type == pygame.MOUSEBUTTONDOWN:
                     if len(players) >= MIN_PLAYERS and ev.pos[1] > HEIGHT*0.78:
-                        host_broadcast({"type": "START_GAME"}); run_multiplayer_game(is_host=True)
+                        host_broadcast({"type": "START_GAME"})
+                        run_multiplayer_game(is_host=True)
                         stop_local_network(); return
                 if ev.type == pygame.FINGERDOWN:
                     p = (int(ev.x*WIDTH), int(ev.y*HEIGHT))
                     if len(players) >= MIN_PLAYERS and p[1] > HEIGHT*0.78:
-                        host_broadcast({"type": "START_GAME"}); run_multiplayer_game(is_host=True)
+                        host_broadcast({"type": "START_GAME"})
+                        run_multiplayer_game(is_host=True)
                         stop_local_network(); return
+
             while not network_inbox.empty():
                 try: pkt = network_inbox.get_nowait()
                 except Exception: break
                 if pkt is None: continue
-                if pkt.get("type") == "DISCONNECTED": stop_local_network(); return
+                if pkt.get("type") == "DISCONNECTED":
+                    stop_local_network(); return
             clock.tick(30)
+
     elif mode == "join":
-        host_ip = show_ip_entry()
-        if not host_ip: return
+        result = show_ip_entry()
+        if not result: return
+        host_ip, host_port = result
         local_player_name = name
-        if not connect_local_client(host_ip, name):
+
+        if not connect_local_client(host_ip, name, port=host_port):
             for _ in range(90):
                 menu_background(); draw_menu_title()
                 err = font_med.render("CONNECTION FAILED", True, GAMEOVER)
                 screen.blit(err, err.get_rect(center=(WIDTH//2, HEIGHT//2)))
                 pygame.display.flip(); clock.tick(30)
             stop_local_network(); return
+
         welcome_id = None
-        for _ in range(180):
+        for _ in range(200):
             try: pkt = network_inbox.get(timeout=0.1)
             except Exception: pkt = None
-            if pkt and pkt.get("type") == "WELCOME": welcome_id = pkt.get("id"); break
+            if pkt and pkt.get("type") == "WELCOME":
+                welcome_id = pkt.get("id")
+                break
             pygame.event.pump()
-        if welcome_id is None: stop_local_network(); return
+
+        if welcome_id is None:
+            stop_local_network(); return
         local_player_id = welcome_id
-        players_list = []; game_started = False
+
+        players_list = [{"id": local_player_id, "name": local_player_name}]
+        game_started = False
+
         while not game_started:
             draw_lobby(players_list, is_host=False)
+
             for ev in pygame.event.get():
                 if ev.type == pygame.QUIT: pygame.quit(); sys.exit()
-                if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE: stop_local_network(); return
+                if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
+                    stop_local_network(); return
+
             while not network_inbox.empty():
                 try: pkt = network_inbox.get_nowait()
                 except Exception: break
                 if pkt is None: continue
                 t = pkt.get("type")
-                if t == "PLAYER_LIST": players_list = pkt.get("players", [])
-                elif t == "START_GAME": game_started = True
-                elif t == "DISCONNECTED": stop_local_network(); return
+                if t == "PLAYER_LIST":
+                    players_list = pkt.get("players", [])
+                elif t == "START_GAME":
+                    game_started = True
+                elif t == "HOST_LEFT":
+                    stop_local_network(); return
+                elif t == "DISCONNECTED":
+                    stop_local_network(); return
+
             clock.tick(30)
+
         run_multiplayer_game(is_host=False)
         stop_local_network(); return
 
